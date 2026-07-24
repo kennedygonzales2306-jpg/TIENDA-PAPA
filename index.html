@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bodega - Buscador de Precios Live</title>
+  <!-- PapaParse para procesamiento de CSV de Google Sheets -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --success: #16a34a;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: var(--bg); color: var(--text); padding-bottom: 90px; }
+
+    /* Header y Configuración */
+    header { background: var(--primary); color: white; padding: 16px; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .header-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    h1 { font-size: 1.2rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .btn-config { background: rgba(255,255,255,0.2); color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+    .btn-config:hover { background: rgba(255,255,255,0.3); }
+
+    .search-box { width: 100%; padding: 12px 16px; border: none; border-radius: 8px; font-size: 1rem; outline: none; box-shadow: inset 0 1px 3px rgba(0,0,0,0.1); }
+
+    /* Modal / Panel de Configuración de la Hoja */
+    .sheet-config-panel { background: #eff6ff; padding: 14px 16px; border-bottom: 1px solid #bfdbfe; display: flex; flex-direction: column; gap: 8px; }
+    .sheet-config-panel label { font-size: 0.85rem; font-weight: bold; color: #1e40af; }
+    .sheet-input-group { display: flex; gap: 8px; }
+    .sheet-input { flex: 1; padding: 10px; border: 1px solid #93c5fd; border-radius: 6px; font-size: 0.85rem; outline: none; }
+    .save-btn { background: var(--primary); color: white; border: none; padding: 10px 16px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    .help-text { font-size: 0.75rem; color: #3b82f6; }
+
+    /* Filtros por Categoría */
+    .categories { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px; background: white; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+    .categories::-webkit-scrollbar { display: none; }
+    .chip { padding: 8px 16px; border-radius: 20px; background: #f1f5f9; border: 1px solid var(--border); font-size: 0.85rem; font-weight: 600; white-space: nowrap; cursor: pointer; color: var(--text-muted); transition: all 0.2s; display: flex; align-items: center; gap: 6px; }
+    .chip.active { background: var(--primary); color: white; border-color: var(--primary); }
+    .chip-count { background: rgba(0,0,0,0.08); padding: 2px 7px; border-radius: 10px; font-size: 0.75rem; }
+    .chip.active .chip-count { background: rgba(255,255,255,0.25); color: white; }
+
+    /* Estado de Carga y Errores */
+    .status-msg { text-align: center; padding: 20px 16px; color: var(--text-muted); font-size: 0.95rem; line-height: 1.5; }
+    .status-msg b { color: var(--primary); }
+    .alert-success { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; padding: 10px 16px; font-size: 0.85rem; font-weight: 600; text-align: center; }
+
+    /* Lista de Productos */
+    .catalog { padding: 16px; display: grid; gap: 12px; }
+    .product-card { background: var(--card-bg); border-radius: 12px; padding: 14px; display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .product-info h3 { font-size: 1rem; color: var(--text); font-weight: 600; }
+    .product-badge { display: inline-block; background: #e0f2fe; color: #0369a1; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; margin-top: 4px; }
+    .product-price { font-size: 1.2rem; font-weight: 800; color: var(--primary); margin-top: 4px; }
+    
+    .add-btn { background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; font-weight: bold; padding: 10px 16px; border-radius: 8px; font-size: 0.95rem; cursor: pointer; transition: background 0.1s; }
+    .add-btn:active { background: var(--primary); color: white; }
+
+    /* Barra Inferior de Total / Calculadora */
+    .cart-bar { position: fixed; bottom: 0; left: 0; right: 0; background: white; border-top: 1px solid var(--border); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 -2px 10px rgba(0,0,0,0.08); z-index: 20; }
+    .total-label { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .total-amount { font-size: 1.4rem; font-weight: 800; color: var(--text); }
+    .clear-btn { background: #fee2e2; color: #dc2626; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-title">
+      <h1>🛒 Catálogo de Bodega</h1>
+      <div style="display: flex; gap: 6px;">
+        <button class="btn-config" id="btnRefresh" onclick="refrescarDatos()" style="background: rgba(255,255,255,0.25);">🔄 Actualizar</button>
+        <button class="btn-config" onclick="toggleConfig()">⚙️ Enlace</button>
+      </div>
+    </div>
+    <input type="text" id="searchInput" class="search-box" placeholder="Buscar Coca Cola, Inca Cola, Agua..." oninput="filtrarProductos()">
+  </header>
+
+  <div class="sheet-config-panel" id="configPanel">
+    <label for="csvUrlInput">Pega aquí el enlace la hoja de calculo:</label>
+    <div class="sheet-input-group">
+      <input type="url" id="csvUrlInput" class="sheet-input" placeholder="Pega cualquier enlace de tu Google Sheet aquí...">
+      <button class="save-btn" onclick="guardarUrlSheet()">Conectar</button>
+    </div>
+    <span class="help-text">💡 El enlace se guardará automáticamente en tu teléfono y no tendrás que volver a pegarlo.</span>
+  </div>
+
+  <div id="infoBanner" class="alert-success" style="display: none;"></div>
+
+  <div class="categories" id="categoryContainer">
+    <button class="chip active" onclick="filtrarCategoria('Todas', this)">Todas</button>
+  </div>
+
+  <main id="mainContent">
+    <div class="status-msg" id="statusMsg">Cargando productos desde Google Sheets...</div>
+    <div class="catalog" id="productList"></div>
+  </main>
+
+  <div class="cart-bar">
+    <div>
+      <div class="total-label">Suma Rápida:</div>
+      <div class="total-amount" id="totalPrice">S/ 0.00</div>
+    </div>
+    <button class="clear-btn" onclick="limpiarCuenta()">Reiniciar Cuenta</button>
+  </div>
+
+  <script>
+    let productos = [];
+    let categoriaActual = 'Todas';
+    let totalCuenta = 0;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const savedUrl = localStorage.getItem('bodega_csv_url');
+      if (savedUrl) {
+        document.getElementById('csvUrlInput').value = savedUrl;
+        document.getElementById('configPanel').style.display = 'none';
+        cargarDatosGoogleSheets(savedUrl);
+      } else {
+        document.getElementById('configPanel').style.display = 'flex';
+        document.getElementById('statusMsg').innerHTML = '👈 Presiona en <b>⚙️ Enlace</b> arriba y pega el enlace de tu Google Sheet.';
+      }
+    });
+
+    function toggleConfig() {
+      const panel = document.getElementById('configPanel');
+      panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
+    }
+
+    function convertirUrlAGoogleSheetsCsv(rawUrl) {
+      if (!rawUrl) return '';
+      let url = rawUrl.trim();
+
+      if (url.includes('output=csv') || url.includes('format=csv')) {
+        return url;
+      }
+
+      const match = url.match(/\/d\/([a-zA-Z0-9-_]+)/);
+      if (match && match[1]) {
+        const sheetId = match[1];
+        const gidMatch = url.match(/[?&]gid=([0-9]+)/) || url.match(/#gid=([0-9]+)/);
+        const gid = gidMatch ? gidMatch[1] : '0';
+        return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+      }
+
+      return url;
+    }
+
+    function guardarUrlSheet() {
+      const inputUrl = document.getElementById('csvUrlInput').value.trim();
+      if (!inputUrl) {
+        alert('Por favor pega un enlace de Google Sheets');
+        return;
+      }
+
+      localStorage.setItem('bodega_csv_url', inputUrl);
+      document.getElementById('configPanel').style.display = 'none';
+      cargarDatosGoogleSheets(inputUrl);
+    }
+
+    function refrescarDatos() {
+      const savedUrl = localStorage.getItem('bodega_csv_url');
+      if (!savedUrl) {
+        toggleConfig();
+        return;
+      }
+
+      const btnRefresh = document.getElementById('btnRefresh');
+      btnRefresh.innerText = '⏳ Cargando...';
+      btnRefresh.disabled = true;
+
+      cargarDatosGoogleSheets(savedUrl, () => {
+        btnRefresh.innerText = '🔄 Actualizar';
+        btnRefresh.disabled = false;
+      });
+    }
+
+    function cargarDatosGoogleSheets(url, onComplete) {
+      const statusMsg = document.getElementById('statusMsg');
+      const infoBanner = document.getElementById('infoBanner');
+      statusMsg.innerHTML = '🔄 Sincronizando catálogo...';
+      statusMsg.style.display = 'block';
+
+      let csvUrl = convertirUrlAGoogleSheetsCsv(url);
+      
+      // cache-busting para obligar a Google a enviar la versión más reciente
+      const separator = csvUrl.includes('?') ? '&' : '?';
+      csvUrl = `${csvUrl}${separator}_t=${Date.now()}`;
+
+      Papa.parse(csvUrl, {
+        download: true,
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          if (results.data && results.data.length > 0) {
+            procesarDatos(results.data);
+          } else {
+            statusMsg.innerHTML = '⚠️ No se encontraron filas de datos en la hoja.';
+          }
+          if (onComplete) onComplete();
+        },
+        error: function(err) {
+          console.error(err);
+          statusMsg.innerHTML = '❌ Error al conectar. Verifica que la hoja sea pública en Google Sheets.';
+          if (onComplete) onComplete();
+        }
+      });
+    }
+
+    // Helper para normalizar texto de encabezados
+    function limpiarTexto(str) {
+      if (!str) return "";
+      return str.toString().trim().toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+    }
+
+    function procesarDatos(datos) {
+      const statusMsg = document.getElementById('statusMsg');
+      const infoBanner = document.getElementById('infoBanner');
+
+      if (!datos || datos.length === 0) return;
+
+      const firstRow = datos[0];
+      const keys = Object.keys(firstRow);
+
+      let keyNombre = keys.find(k => {
+        const c = limpiarTexto(k);
+        return c.includes('nombre') || c.includes('producto') || c.includes('descripcion') || c.includes('articulo') || c.includes('item');
+      });
+
+      let keyCategoria = keys.find(k => {
+        const c = limpiarTexto(k);
+        return c.includes('cat') || c.includes('tipo') || c.includes('rubro') || c.includes('seccion') || c.includes('familia') || c.includes('grupo') || c.includes('linea');
+      });
+
+      let keyPrecio = keys.find(k => {
+        const c = limpiarTexto(k);
+        return c.includes('precio') || c.includes('pventa') || c.includes('venta') || c.includes('costo') || c.includes('monto') || c.includes('soles');
+      });
+
+      productos = datos.map((row, index) => {
+        let nombre = keyNombre ? row[keyNombre] : '';
+        if (!nombre || nombre.toString().trim() === '') {
+          for (const k of keys) {
+            const val = row[k] ? row[k].toString().trim() : '';
+            if (val && !val.includes('S/') && !/^\d+([.,]\d+)?$/.test(val)) {
+              nombre = val;
+              break;
+            }
+          }
+        }
+
+        let categoria = keyCategoria ? row[keyCategoria] : '';
+        if (!categoria || categoria.toString().trim() === '') {
+          for (const k of keys) {
+            if (k === keyNombre || k === keyPrecio) continue;
+            const val = row[k] ? row[k].toString().trim() : '';
+            if (val && val !== nombre && !val.includes('S/') && !/^\d+([.,]\d+)?$/.test(val) && !val.startsWith('http')) {
+              categoria = val;
+              break;
+            }
+          }
+        }
+
+        categoria = (categoria && categoria.toString().trim()) ? categoria.toString().trim() : 'General';
+        nombre = nombre ? nombre.toString().trim() : '';
+
+        let rawPrecio = keyPrecio ? row[keyPrecio] : '';
+        if (!rawPrecio || rawPrecio.toString().trim() === '') {
+          for (const k of keys) {
+            const val = row[k] ? row[k].toString().trim() : '';
+            if (val && (val.includes('S/') || val.includes('$') || /^\d+([.,]\d+)?$/.test(val))) {
+              rawPrecio = val;
+              break;
+            }
+          }
+        }
+
+        function parsearPrecio(str) {
+          if (!str) return 0;
+          let s = str.toString().trim();
+          s = s.replace(/[^\d.,]/g, '').trim();
+          if (!s) return 0;
+
+          if (s.includes(',') && s.includes('.')) {
+            if (s.indexOf('.') < s.indexOf(',')) {
+              s = s.replace(/\./g, '').replace(',', '.');
+            } else {
+              s = s.replace(/,/g, '');
+            }
+          } else if (s.includes(',')) {
+            s = s.replace(',', '.');
+          }
+
+          const num = parseFloat(s);
+          return isNaN(num) ? 0 : num;
+        }
+
+        const precio = parsearPrecio(rawPrecio);
+
+        return {
+          id: index + 1,
+          nombre: nombre,
+          categoria: categoria,
+          precio: precio
+        };
+      }).filter(p => p.nombre && p.nombre !== '' && limpiarTexto(p.nombre) !== 'nombredelproducto');
+
+      if (productos.length === 0) {
+        statusMsg.style.display = 'block';
+        statusMsg.innerHTML = '⚠️ No se pudieron leer los productos. Verifica tu hoja de Google Sheets.';
+        return;
+      }
+
+      statusMsg.style.display = 'none';
+
+      const categoriasSet = new Set(productos.map(p => p.categoria));
+      const horaActual = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      infoBanner.style.display = 'block';
+      infoBanner.innerHTML = `✅ <b>${productos.length} productos</b> en <b>${categoriasSet.size} categoría(s)</b> • <i>Sincronizado a las ${horaActual}</i>`;
+
+      generarFiltrosCategorias();
+      filtrarProductos();
+    }
+
+    function generarFiltrosCategorias() {
+      const container = document.getElementById('categoryContainer');
+      if (!container) return;
+
+      const conteoCategorias = {};
+      productos.forEach(p => {
+        const cat = p.categoria || 'General';
+        conteoCategorias[cat] = (conteoCategorias[cat] || 0) + 1;
+      });
+
+      const categoriasUnicas = ['Todas', ...Object.keys(conteoCategorias)];
+      container.innerHTML = '';
+
+      categoriasUnicas.forEach(cat => {
+        const btn = document.createElement('button');
+        btn.className = `chip ${cat === categoriaActual ? 'active' : ''}`;
+        const totalItems = cat === 'Todas' ? productos.length : conteoCategorias[cat];
+        btn.innerHTML = `${cat} <span class="chip-count">${totalItems}</span>`;
+        btn.onclick = () => filtrarCategoria(cat, btn);
+        container.appendChild(btn);
+      });
+    }
+
+    function filtrarCategoria(cat, btn) {
+      categoriaActual = cat;
+      document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      filtrarProductos();
+    }
+
+    function filtrarProductos() {
+      const searchInput = document.getElementById('searchInput');
+      const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+      const listContainer = document.getElementById('productList');
+      if (!listContainer) return;
+
+      const filtrados = productos.filter(p => {
+        const coincideNombre = p.nombre.toLowerCase().includes(query);
+        const coincideCat = categoriaActual === 'Todas' || p.categoria === categoriaActual;
+        return coincideNombre && coincideCat;
+      });
+
+      listContainer.innerHTML = '';
+
+      if (filtrados.length === 0) {
+        listContainer.innerHTML = '<div class="status-msg">No se encontraron productos con ese filtro.</div>';
+        return;
+      }
+
+      filtrados.forEach(p => {
+        const card = document.createElement('div');
+        card.className = 'product-card';
+        card.innerHTML = `
+          <div class="product-info">
+            <h3>${p.nombre}</h3>
+            <span class="product-badge">${p.categoria}</span>
+            <div class="product-price">S/ ${p.precio.toFixed(2)}</div>
+          </div>
+          <button class="add-btn" onclick="sumarTotal(${p.precio})">+ Sumar</button>
+        `;
+        listContainer.appendChild(card);
+      });
+    }
+
+    function sumarTotal(precio) {
+      totalCuenta += precio;
+      document.getElementById('totalPrice').innerText = `S/ ${totalCuenta.toFixed(2)}`;
+    }
+
+    function limpiarCuenta() {
+      totalCuenta = 0;
+      document.getElementById('totalPrice').innerText = 'S/ 0.00';
+    }
+  </script>
+</body>
+</html>
