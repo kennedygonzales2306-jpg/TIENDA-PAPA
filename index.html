@@ -74,7 +74,7 @@
 
   <header>
     <div class="header-title">
-      <h1>🛒 TIENDA PAPA </h1>
+      <h1>⛽ TIENDA PAPA </h1>
       <div style="display: flex; gap: 6px;">
         <button class="btn-config" id="btnRefresh" onclick="refrescarDatos()" style="background: rgba(255,255,255,0.25);">🔄 Actualizar</button>
         <button class="btn-config" onclick="toggleConfig()">⚙️ Enlace</button>
@@ -112,6 +112,7 @@
   </div>
 
   <script>
+    const STORAGE_KEY = 'bodega_csv_url_' + window.location.pathname.replace(/[^a-zA-Z0-9]/g, '_');
     let productos = [];
     let categoriaActual = 'Todas';
     let totalCuenta = 0;
